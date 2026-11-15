@@ -33,8 +33,19 @@ export function getSpokenText(doc: Document, visible?: Range) {
 }
 
 export function splitSpeech(text: string) {
-  // Short utterances avoid engine length limits and make resuming more precise.
-  return text.split('\n').flatMap(paragraph =>
-    (paragraph.trim().match(/.{1,240}(?=\s|$)|.{1,240}/gu) ?? []).map(part => part.trim()).filter(Boolean),
-  )
+  const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('vi', { granularity: 'sentence' }) : undefined
+  return text.split('\n').flatMap(paragraph => {
+    const value = paragraph.trim()
+    const segments = sentences ? Array.from(sentences.segment(value), item => item.segment) : [value]
+    const parts = segments.flatMap(segment => {
+      // Keep long sentences within the model's input limit, preferring a clause boundary.
+      const clauses = segment.trim().match(/.{0,139}[,;:](?=\s|$)|.{1,140}(?=\s|$)|.{1,140}/gu) ?? []
+      return clauses.map((clause, index) => ({
+        text: clause.trim(),
+        pause: index === clauses.length - 1 ? 180 : /[,;:]$/u.test(clause) ? 100 : 0,
+      }))
+    })
+    if (parts.length) parts[parts.length - 1].pause = 360
+    return parts
+  })
 }

@@ -20,7 +20,8 @@
     "fflate": "^0.8.2",
     "dompurify": "^3.3.0",
     "workbox-window": "^7.3.0",
-    "lucide-react": "^0.468.0"
+    "lucide-react": "^0.468.0",
+    "sanotts-web": "0.3.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

@@ -31,7 +31,7 @@ Với app đã thêm vào màn hình chính, khi quay lại app có mạng, app 
 - Nhập nhiều EPUB, MOBI, AZW3, PDF; lấy metadata và bìa; phát hiện file trùng bằng SHA-256. Giới hạn 300 MB/file.
 - Tìm theo tên/tác giả; sắp xếp; trạng thái đọc; bộ sưu tập tự tạo. Thư viện hiển thị lưới/danh sách, có nền sáng/tối.
 - EPUB/MOBI/AZW3 chữ: lật trang hoặc cuộn dọc, mục lục, font/cỡ chữ/khoảng dòng, highlight ba màu, ghi chú và bookmark.
-- **Nghe sách** đọc thành tiếng từ vị trí đang xem đến hết chương trong EPUB/MOBI/AZW3 chữ. Có chọn giọng, tốc độ, tạm dừng, đọc tiếp và dừng. Ứng dụng chỉ dùng giọng cục bộ mà trình duyệt cung cấp. Để nghe tiếng Việt ngoại tuyến, thiết bị cần có sẵn giọng tiếng Việt cục bộ.
+- **Nghe sách** đọc từ vị trí đang xem đến hết chương trong EPUB/MOBI/AZW3 chữ. Có chọn giọng, tốc độ, tạm dừng và đọc tiếp, với khoảng nghỉ theo câu và đoạn. Sách tiếng Việt mặc định dùng giọng neural tích hợp, kể cả khi trình duyệt không có giọng hệ thống. PWA lưu bộ giọng để dùng ngoại tuyến. Trên Safari hỗ trợ Audio Session, ứng dụng yêu cầu chế độ phát nội dung để nghe khi iPhone đang để im lặng.
 - Font có chân dùng Noto Serif đầy đủ dấu tiếng Việt, gồm bản thường, nghiêng, đậm và đậm nghiêng. Font được đóng gói và cache offline; không phụ thuộc Georgia cài trên máy. Giữ nguyên văn bản NFC/NFD và vị trí annotation.
 - EPUB/MOBI/AZW3 cố định: trang đơn/đôi theo bề rộng, cuộn dọc, thu phóng, hướng đọc, bookmark và ghi chú theo trang; highlight khi chọn được chữ.
 - Trang truyện chỉ có một ảnh tự vừa khung đọc theo kích thước ảnh gốc, bỏ khoảng trống do viewport của nhà xuất bản. Khi phóng to, kéo để xem ảnh; vuốt tiếp ở mép trái/phải để chuyển trang. Chạm giữa trang khi chưa zoom để ẩn/hiện thanh công cụ.
@@ -44,6 +44,8 @@ Với app đã thêm vào màn hình chính, khi quay lại app có mạng, app 
 ## Kiến trúc
 
 `src/reader/ebook.ts` bọc foliate-js ở commit `78914aef4466eb960965702401634c2cb348e9b1`. EPUB, MOBI và AZW3 đọc trực tiếp, không chuyển đổi định dạng. `src/reader/pdf.ts` dùng PDF.js độc lập. `ReaderAdapter` trong `src/types.ts` thống nhất điều hướng, vị trí và capability của bộ đọc.
+
+Giọng tiếng Việt được tổng hợp trên thiết bị bởi trình tổng hợp sanoTTS độc lập trong `public/speech/`. Trình đọc gửi từng câu tới trang tổng hợp cùng origin và phát mẫu âm thanh nhận về qua Web Audio. [Nguồn và giấy phép của bộ tổng hợp](public/speech/NOTICE.md).
 
 Vị trí EPUB/MOBI/AZW3 dùng CFI kèm engine/version; trang cố định lưu thêm tỷ lệ cuộn. PDF dùng số trang và tỷ lệ cuộn trong trang. Khi engine thay đổi, khôi phục gần đúng bằng fraction thay vì giải mã locator không tương thích. `PageSurface` dùng IntersectionObserver để chỉ giữ canvas/iframe gần vùng đọc cho nội dung cố định. Dữ liệu nhị phân lưu dưới dạng ArrayBuffer để tương thích IndexedDB trên WebKit.
 

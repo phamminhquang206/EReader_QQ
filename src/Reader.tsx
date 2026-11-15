@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, BookMarked, ChevronLeft, ChevronRight, Headphones,
 import { db, friendlyError } from './db'
 import { Modal } from './components'
 import { useReadAloud } from './reader/useReadAloud'
+import { VIETNAMESE_VOICE } from './reader/bundledVoice'
 import type { Annotation, Book, Locator, ReaderAdapter, ReaderSelection, ReaderSettings, TocItem } from './types'
 
 function Toc({ items, jump }: { items: TocItem[]; jump: (href: string) => void }) {
@@ -156,13 +157,14 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
         <fieldset disabled={audio.playback !== 'idle'}>
           <label>Giọng đọc<select value={audio.voiceId} onChange={e => audio.setVoiceId(e.target.value)}>
             <option value="">Tự động theo ngôn ngữ sách</option>
+            {audio.bundledSupported && <option value={VIETNAMESE_VOICE}>Tiếng Việt · Giọng kể tích hợp</option>}
             {audio.voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
           </select></label>
           <label>Tốc độ đọc <span>{audio.rate}×</span><input type="range" min="0.75" max="1.75" step="0.05" value={audio.rate} onChange={e => audio.setRate(Number(e.target.value))} /></label>
         </fieldset>
         <div className="reader-audio-controls">
-          <button className="button primary" onClick={() => audio.toggle(() => adapter.current?.getReadAloudText?.())}>
-            {audio.playback === 'playing' ? <><Pause size={17} /> Tạm dừng</> : <><Play size={17} /> {audio.playback === 'paused' ? 'Đọc tiếp' : 'Phát từ vị trí đọc'}</>}
+          <button className="button primary" disabled={audio.playback === 'loading'} onClick={() => audio.toggle(() => adapter.current?.getReadAloudText?.())}>
+            {audio.playback === 'loading' ? 'Đang chuẩn bị giọng đọc…' : audio.playback === 'playing' ? <><Pause size={17} /> Tạm dừng</> : <><Play size={17} /> {audio.playback === 'paused' ? 'Đọc tiếp' : 'Phát từ vị trí đọc'}</>}
           </button>
           {audio.playback !== 'idle' && <button className="button secondary" onClick={stopAudio}><Square size={15} /> Dừng</button>}
         </div>

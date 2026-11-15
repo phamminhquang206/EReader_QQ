@@ -4,6 +4,12 @@ import { cpSync, mkdirSync, existsSync } from 'node:fs'
 
 const base = process.env.VITE_BASE_PATH || '/'
 
+// Serve the synthesis engine and its weights from the app's own origin.
+mkdirSync('public/speech/runtime', { recursive: true })
+for (const asset of ['index.js', 'snt_g2p.js', 'snt_g2p.data', 'snt_g2p.wasm', 'snt_voice.js', 'snt_voice.wasm']) {
+  cpSync(`node_modules/sanotts-web/dist/${asset}`, `public/speech/runtime/${asset}`)
+}
+
 // Keep CMaps/fonts/WASM local and precached; PDFs must never depend on a CDN.
 mkdirSync('public/pdf-assets', { recursive: true })
 for (const folder of ['cmaps', 'standard_fonts', 'wasm']) {
@@ -56,9 +62,10 @@ export default defineConfig({
       ],
     },
     workbox: {
-      globPatterns: ['**/*.{js,mjs,css,html,png,svg,woff,woff2,bcmap,pfb,ttf,wasm}'],
+      globPatterns: ['**/*.{js,mjs,css,html,png,svg,woff,woff2,bcmap,pfb,ttf,wasm}', 'speech/**/*.{bin,data,json}'],
       maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       navigateFallback: `${base}index.html`,
+      navigateFallbackDenylist: [/\/speech\/engine\.html$/],
     },
   })],
   build: {

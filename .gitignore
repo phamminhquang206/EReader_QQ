@@ -7,3 +7,4 @@ playwright-report/
 *.local
 public/pdf-assets/
 public/licenses/
+public/speech/runtime/

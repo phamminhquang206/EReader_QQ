@@ -1,123 +1,158 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReadAloudText } from '../types'
 import { splitSpeech } from './spokenText'
+import { beginPlaybackAudioSession, BundledVoice, VIETNAMESE_VOICE } from './bundledVoice'
 
-type Playback = 'idle' | 'playing' | 'paused'
+type Playback = 'idle' | 'loading' | 'playing' | 'paused'
 interface Session {
-  parts: string[]
+  parts: ReturnType<typeof splitSpeech>
   index: number
   offset: number
-  voice: SpeechSynthesisVoice
   rate: number
+  player: { voice: SpeechSynthesisVoice } | { bundled: BundledVoice }
+  restoreAudioSession?: () => void
 }
 
 const localVoices = () => window.speechSynthesis.getVoices().filter(voice => voice.localService)
 const baseLanguage = (lang: string) => lang.toLowerCase().split('-')[0]
 
 export function useReadAloud() {
-  const supported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+  const systemSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+  const bundledSupported = 'AudioContext' in window && 'WebAssembly' in window
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceId, setVoiceId] = useState('')
   const [rate, setRate] = useState(1)
   const [playback, setPlayback] = useState<Playback>('idle')
   const [error, setError] = useState('')
   const session = useRef<Session | null>(null)
-  const active = useRef<SpeechSynthesisUtterance | null>(null)
+  const active = useRef<AbortController | null>(null)
 
   const cancel = useCallback(() => {
-    if (!active.current) return
+    const playback = active.current
     active.current = null
-    window.speechSynthesis.cancel()
+    playback?.abort()
   }, [])
-  const stop = useCallback(() => {
+  const closeSession = useCallback(() => {
+    const current = session.current
     session.current = null
     cancel()
-    setPlayback('idle')
+    if (current && 'bundled' in current.player) current.player.bundled.close()
+    current?.restoreAudioSession?.()
   }, [cancel])
+  const stop = useCallback(() => {
+    closeSession()
+    setPlayback('idle')
+    setError('')
+  }, [closeSession])
 
   useEffect(() => {
-    if (!supported) return
-    const synth = window.speechSynthesis
-    const refresh = () => setVoices(localVoices())
+    const synth = systemSupported ? window.speechSynthesis : undefined
+    const refresh = () => { if (synth) setVoices(localVoices()) }
     refresh()
-    synth.addEventListener('voiceschanged', refresh)
+    synth?.addEventListener('voiceschanged', refresh)
     window.addEventListener('pagehide', stop)
     return () => {
-      synth.removeEventListener('voiceschanged', refresh)
+      synth?.removeEventListener('voiceschanged', refresh)
       window.removeEventListener('pagehide', stop)
-      session.current = null
-      cancel()
+      closeSession()
     }
-  }, [supported, cancel, stop])
+  }, [systemSupported, closeSession, stop])
 
   const speak = (current: Session) => {
     const part = current.parts[current.index]
     if (!part) { stop(); return }
+    const controller = new AbortController()
+    const { signal } = controller
+    active.current = controller
+    const fail = () => {
+      if (signal.aborted) return
+      stop()
+      setError('Không phát được giọng đọc này. Hãy thử lại hoặc chọn giọng khác.')
+    }
+    const startupTimer = window.setTimeout(fail, 15000)
+    const started = () => {
+      clearTimeout(startupTimer)
+      if (!signal.aborted) setPlayback('playing')
+    }
+    signal.addEventListener('abort', () => clearTimeout(startupTimer), { once: true })
+    const finish = () => {
+      if (signal.aborted) return
+      clearTimeout(startupTimer)
+      current.index += 1
+      current.offset = 0
+      if (current.index === current.parts.length) { stop(); return }
+      const timer = window.setTimeout(() => speak(current), part.pause / current.rate)
+      signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+    }
     const offset = current.offset
-    const utterance = new SpeechSynthesisUtterance(part.slice(offset))
-    utterance.voice = current.voice
-    utterance.lang = current.voice.lang
+    const text = part.text.slice(offset)
+    if ('bundled' in current.player) {
+      void current.player.bundled.play(text, current.rate, signal, started).then(finish, fail)
+      return
+    }
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.voice = current.player.voice
+    utterance.lang = current.player.voice.lang
     utterance.rate = current.rate
+    utterance.onstart = started
     utterance.onboundary = event => {
-      if (active.current === utterance && event.name === 'word' && event.charIndex < utterance.text.length) {
+      if (!signal.aborted && event.name === 'word' && event.charIndex < utterance.text.length) {
         current.offset = offset + event.charIndex
       }
     }
+    const cancelUtterance = () => window.speechSynthesis.cancel()
     utterance.onend = () => {
-      if (active.current !== utterance) return
-      active.current = null
-      current.index += 1
-      current.offset = 0
-      speak(current)
+      signal.removeEventListener('abort', cancelUtterance)
+      finish()
     }
-    utterance.onerror = () => {
-      if (active.current !== utterance) return
-      active.current = null
-      stop()
-      setError('Không phát được giọng đọc này. Hãy thử chọn một giọng khác.')
-    }
-    active.current = utterance
-    window.speechSynthesis.speak(utterance)
+    utterance.onerror = fail
+    signal.addEventListener('abort', cancelUtterance, { once: true })
+    try { window.speechSynthesis.speak(utterance) } catch { fail() }
   }
 
   const start = (getText: () => ReadAloudText | undefined) => {
     setError('')
-    const available = localVoices()
+    const available = systemSupported ? localVoices() : []
     setVoices(available)
-    if (!available.length) {
-      setError('Thiết bị chưa cung cấp giọng đọc trên máy cho trình duyệt.')
-      return
-    }
     const content = getText()
     const parts = splitSpeech(content?.text ?? '')
     if (!content || !parts.length) {
       setError('Không tìm thấy văn bản để đọc từ vị trí này.')
       return
     }
-    const chosen = available.find(voice => voice.voiceURI === voiceId)
-      ?? available.find(voice => baseLanguage(voice.lang) === baseLanguage(content.language))
-    if (!chosen) {
-      setError('Thiết bị chưa có giọng phù hợp với ngôn ngữ của sách. Hãy chọn giọng đọc có sẵn.')
+    const language = baseLanguage(content.language)
+    const explicit = available.find(voice => voice.voiceURI === voiceId)
+    const bundled = bundledSupported && (voiceId === VIETNAMESE_VOICE || (!explicit && language === 'vi'))
+    const voice = explicit ?? available.find(voice => baseLanguage(voice.lang) === language)
+    if (!bundled && !voice) {
+      setError('Hãy chọn một giọng đọc có sẵn phù hợp với ngôn ngữ của sách.')
       return
     }
-    const current = { parts, index: 0, offset: 0, voice: chosen, rate }
-    session.current = current
-    setPlayback('playing')
-    speak(current)
+    const restoreAudioSession = beginPlaybackAudioSession()
+    try {
+      const player = bundled ? { bundled: new BundledVoice() } : { voice: voice! }
+      const current = { parts, index: 0, offset: 0, player, rate, restoreAudioSession }
+      session.current = current
+      setPlayback(bundled ? 'loading' : 'playing')
+      speak(current)
+    } catch {
+      if (session.current) stop()
+      else restoreAudioSession?.()
+      setError('Không mở được trình phát giọng đọc trên thiết bị này.')
+    }
   }
 
   const toggle = (getText: () => ReadAloudText | undefined) => {
-    if (!supported) return
     const current = session.current
     if (!current) start(getText)
     else if (active.current) {
       cancel()
       setPlayback('paused')
     } else {
-      setPlayback('playing')
+      setPlayback('loading')
       speak(current)
     }
   }
 
-  return { supported, voices, voiceId, setVoiceId, rate, setRate, playback, error, stop, toggle }
+  return { supported: systemSupported || bundledSupported, bundledSupported, voices, voiceId, setVoiceId, rate, setRate, playback, error, stop, toggle }
 }

@@ -1,5 +1,14 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { makeEPUB } from './fixtures'
+
+async function openBook(page: Page) {
+  await page.goto('./')
+  await page.getByLabel('Chọn file sách', { exact: true }).setInputFiles({
+    name: 'truyen.epub', mimeType: 'application/epub+zip', buffer: makeEPUB(),
+  })
+  await page.getByRole('button', { name: 'Về thư viện', exact: true }).click()
+  await page.getByRole('button', { name: 'Đọc Một khoảng lặng', exact: true }).click()
+}
 
 test('reads the current chapter with a local voice and stops on navigation', async ({ page }) => {
   await page.addInitScript(() => {
@@ -12,6 +21,7 @@ test('reads the current chapter with a local voice and stops on navigation', asy
       value: Object.assign(new EventTarget(), {
         getVoices: () => [remote, local],
         speak: (utterance: SpeechSynthesisUtterance) => {
+          utterance.onstart?.call(utterance, {} as SpeechSynthesisEvent)
           document.body.dataset.spoken = utterance.text
           document.body.dataset.voice = utterance.voice?.voiceURI
           document.body.dataset.rate = String(utterance.rate)
@@ -21,14 +31,11 @@ test('reads the current chapter with a local voice and stops on navigation', asy
       }),
     })
   })
-  await page.goto('/')
-  await page.getByLabel('Chọn file sách', { exact: true }).setInputFiles({
-    name: 'truyen.epub', mimeType: 'application/epub+zip', buffer: makeEPUB(),
-  })
-  await page.getByRole('button', { name: 'Về thư viện', exact: true }).click()
-  await page.getByRole('button', { name: 'Đọc Một khoảng lặng', exact: true }).click()
+  await openBook(page)
   await page.getByRole('button', { name: 'Nghe sách', exact: true }).click()
-  await expect(page.locator('select option')).toHaveText(['Tự động theo ngôn ngữ sách', 'Vietnamese local (vi-VN)'])
+  await expect(page.locator('select option[value="vi-remote"]')).toHaveCount(0)
+  await expect(page.locator('select option[value="vi-local"]')).toHaveText('Vietnamese local (vi-VN)')
+  await page.getByLabel('Giọng đọc').selectOption('vi-local')
   await page.getByRole('slider', { name: 'Tốc độ đọc' }).fill('1.25')
   await page.getByRole('button', { name: 'Phát từ vị trí đọc' }).click()
   const body = page.locator('body')
@@ -36,12 +43,12 @@ test('reads the current chapter with a local voice and stops on navigation', asy
   await expect(body).toHaveAttribute('data-voice', 'vi-local')
   await expect(body).toHaveAttribute('data-rate', '1.25')
   await body.dispatchEvent('finish-utterance')
-  await expect(body).toHaveAttribute('data-spoken', /Đoạn 1 của chương 1/)
+  await expect(body).toHaveAttribute('data-spoken', 'Trang sách mở ra một khoảng lặng.')
   await page.getByRole('button', { name: 'Tạm dừng' }).click()
   await body.dispatchEvent('finish-utterance')
   await expect(body).not.toHaveAttribute('data-spoken')
   await page.getByRole('button', { name: 'Đọc tiếp' }).click()
-  await expect(body).toHaveAttribute('data-spoken', /Đoạn 1 của chương 1/)
+  await expect(body).toHaveAttribute('data-spoken', 'Trang sách mở ra một khoảng lặng.')
   await page.getByRole('button', { name: 'Đóng bảng' }).click()
   await page.getByRole('button', { name: 'Mục lục', exact: true }).click()
   await page.getByRole('button', { name: 'Những con đường', exact: true }).click()
@@ -50,8 +57,7 @@ test('reads the current chapter with a local voice and stops on navigation', asy
   await page.getByRole('button', { name: 'Phát từ vị trí đọc' }).click()
   await expect(body).toHaveAttribute('data-spoken', 'Những con đường')
   await body.dispatchEvent('finish-utterance')
-  await expect(body).toHaveAttribute('data-spoken', /Đoạn 1 của chương 2/)
-  const firstParagraph = await body.getAttribute('data-spoken')
+  await expect(body).toHaveAttribute('data-spoken', 'Trang sách mở ra một khoảng lặng.')
   await page.getByRole('button', { name: 'Dừng', exact: true }).click()
   await expect(body).not.toHaveAttribute('data-spoken')
   await page.getByRole('button', { name: 'Đóng bảng' }).click()
@@ -61,9 +67,64 @@ test('reads the current chapter with a local voice and stops on navigation', asy
   await expect(progress).not.toHaveValue(previous)
   await page.getByRole('button', { name: 'Nghe sách', exact: true }).click()
   await page.getByRole('button', { name: 'Phát từ vị trí đọc' }).click()
-  await expect(body).toHaveAttribute('data-spoken', /của chương 2/)
-  await expect(body).not.toHaveAttribute('data-spoken', firstParagraph!)
+  await expect(body).toHaveAttribute('data-spoken')
+  await expect(body).not.toHaveAttribute('data-spoken', 'Những con đường')
   await page.getByRole('button', { name: 'Đóng bảng' }).click()
   await page.getByRole('button', { name: 'Về thư viện', exact: true }).click()
   await expect(body).not.toHaveAttribute('data-spoken')
+})
+
+test('synthesizes Vietnamese offline without system voices and requests media playback', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' } })
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: Object.assign(new EventTarget(), { getVoices: () => [] }),
+    })
+    // The Windows WebKit test build lacks Web Audio. Keep the real WASM engine
+    // and observe its PCM at the audio output boundary on that runner.
+    if (!('AudioContext' in window)) Object.defineProperty(window, 'AudioContext', {
+      value: class {
+        destination = {}
+        resume() { return Promise.resolve() }
+        close() { return Promise.resolve() }
+        createBuffer(_channels: number, length: number) {
+          const samples = new Float32Array(length)
+          return {
+            copyToChannel: (data: Float32Array) => samples.set(data),
+            getChannelData: () => samples,
+          }
+        }
+        createBufferSource() {
+          return {
+            onended: null as (() => void) | null,
+            connect() {}, disconnect() {}, start() {}, stop() { this.onended?.() },
+          }
+        }
+      },
+    })
+    const createSource = AudioContext.prototype.createBufferSource
+    AudioContext.prototype.createBufferSource = function () {
+      const source = createSource.call(this)
+      const start = source.start.bind(source)
+      source.start = () => {
+        const samples = source.buffer?.getChannelData(0)
+        document.body.dataset.audible = String(samples?.some(sample => Math.abs(sample) > 0.01))
+        start()
+      }
+      return source
+    }
+  })
+  await openBook(page)
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await context.setOffline(true)
+  await page.reload()
+  await page.getByRole('button', { name: 'Đọc Một khoảng lặng', exact: true }).click()
+  await page.getByRole('button', { name: 'Nghe sách', exact: true }).click()
+  await page.getByRole('button', { name: 'Phát từ vị trí đọc' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-audible', 'true', { timeout: 15000 })
+  const audioType = () => page.evaluate(() => (navigator as Navigator & { audioSession: { type: string } }).audioSession.type)
+  expect(await audioType()).toBe('playback')
+  await page.getByRole('button', { name: 'Dừng', exact: true }).click()
+  expect(await audioType()).toBe('auto')
+  await expect(page.getByTitle('Bộ tạo giọng đọc')).toHaveCount(0)
 })
