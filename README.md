@@ -31,6 +31,7 @@ Với app đã thêm vào màn hình chính, khi quay lại app có mạng, app 
 - Nhập nhiều EPUB, MOBI, AZW3, PDF; lấy metadata và bìa; phát hiện file trùng bằng SHA-256. Giới hạn 300 MB/file.
 - Tìm theo tên/tác giả; sắp xếp; trạng thái đọc; bộ sưu tập tự tạo. Thư viện hiển thị lưới/danh sách, có nền sáng/tối.
 - EPUB/MOBI/AZW3 chữ: lật trang hoặc cuộn dọc, mục lục, font/cỡ chữ/khoảng dòng, highlight ba màu, ghi chú và bookmark.
+- **Nghe sách** đọc thành tiếng từ vị trí đang xem đến hết chương trong EPUB/MOBI/AZW3 chữ. Có chọn giọng, tốc độ, tạm dừng, đọc tiếp và dừng. Ứng dụng chỉ dùng giọng cục bộ mà trình duyệt cung cấp. Để nghe tiếng Việt ngoại tuyến, thiết bị cần có sẵn giọng tiếng Việt cục bộ.
 - Font có chân dùng Noto Serif đầy đủ dấu tiếng Việt, gồm bản thường, nghiêng, đậm và đậm nghiêng. Font được đóng gói và cache offline; không phụ thuộc Georgia cài trên máy. Giữ nguyên văn bản NFC/NFD và vị trí annotation.
 - EPUB/MOBI/AZW3 cố định: trang đơn/đôi theo bề rộng, cuộn dọc, thu phóng, hướng đọc, bookmark và ghi chú theo trang; highlight khi chọn được chữ.
 - Trang truyện chỉ có một ảnh tự vừa khung đọc theo kích thước ảnh gốc, bỏ khoảng trống do viewport của nhà xuất bản. Khi phóng to, kéo để xem ảnh; vuốt tiếp ở mép trái/phải để chuyển trang. Chạm giữa trang khi chưa zoom để ẩn/hiện thanh công cụ.

@@ -58,11 +58,13 @@ export interface Annotation {
 export interface TocItem { label: string; href: string; subitems?: TocItem[] }
 export interface ReaderCapabilities { text: boolean; fixed: boolean; annotations: boolean }
 export interface ReaderSelection { locator: Locator; text: string }
+export interface ReadAloudText { text: string; language: string }
 export interface ReaderCallbacks {
   onRelocate: (position: Locator) => void
   onSelection: (selection: ReaderSelection | null) => void
   onToggleTools: () => void
   onError: (error: unknown) => void
+  onTextSectionChange?: () => void
 }
 export interface ReaderAdapter {
   capabilities: ReaderCapabilities
@@ -75,5 +77,6 @@ export interface ReaderAdapter {
   applySettings: (settings: ReaderSettings) => Promise<void>
   setAnnotations: (annotations: Annotation[]) => Promise<void>
   getPosition: () => Locator | undefined
+  getReadAloudText?: () => ReadAloudText | undefined
   destroy: () => void
 }

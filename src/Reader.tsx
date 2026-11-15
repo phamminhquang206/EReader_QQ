@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeft, Bookmark, BookMarked, ChevronLeft, ChevronRight, Highlighter, List, MessageSquare, Settings2, Trash2, X, Check, Pencil } from 'lucide-react'
+import { ArrowLeft, Bookmark, BookMarked, ChevronLeft, ChevronRight, Headphones, Highlighter, List, MessageSquare, Pause, Play, Settings2, Square, Trash2, X, Check, Pencil } from 'lucide-react'
 import { db, friendlyError } from './db'
 import { Modal } from './components'
+import { useReadAloud } from './reader/useReadAloud'
 import type { Annotation, Book, Locator, ReaderAdapter, ReaderSelection, ReaderSettings, TocItem } from './types'
 
 function Toc({ items, jump }: { items: TocItem[]; jump: (href: string) => void }) {
@@ -15,7 +16,9 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [tools, setTools] = useState(true)
-  const [panel, setPanel] = useState<'toc' | 'annotations' | 'settings' | null>(null)
+  const [panel, setPanel] = useState<'toc' | 'annotations' | 'settings' | 'audio' | null>(null)
+  const audio = useReadAloud()
+  const stopAudio = audio.stop
   const [settings, setSettings] = useState(book.settings)
   const settingsRef = useRef(settings)
   const [position, setPosition] = useState<Locator | undefined>(book.position)
@@ -58,6 +61,7 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
           onSelection: (s: ReaderSelection | null) => { if (!cancelled) { selectionRef.current = s; setSelection(s) } },
           onToggleTools: () => { if (!cancelled) setTools(t => !t) },
           onError: (e: unknown) => { if (!cancelled) notify(friendlyError(e)) },
+          onTextSectionChange: () => { if (!cancelled) stopAudio() },
         }
         if (book.format === 'pdf') {
           const { PDFAdapter } = await import('./reader/pdf')
@@ -84,7 +88,7 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
       instance?.destroy(); adapter.current = null
       document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', pagehide)
     }
-  }, [book.id, book.filename, book.format, book.position, notify, persist])
+  }, [book.id, book.filename, book.format, book.position, notify, persist, stopAudio])
   useEffect(() => {
     if (ready) void adapter.current?.setAnnotations(annotations).catch(e => notify(friendlyError(e)))
   }, [annotations, ready, notify])
@@ -113,7 +117,7 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
     } catch (e) { notify(friendlyError(e)) }
     finally { setBusy(false) }
   }
-  const close = async () => { await persist(); onClose() }
+  const close = async () => { stopAudio(); await persist(); onClose() }
   const jump = async (location: Locator | string) => {
     await run(() => adapter.current?.goTo(location)); setPanel(null)
   }
@@ -137,14 +141,33 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
   }
 
   return <div className={`reader theme-${settings.theme} ${tools ? '' : 'tools-hidden'}`}>
-    <div className="reader-bar reader-top"><button className="icon-button" aria-label="Về thư viện" onClick={() => void close()}><ArrowLeft /></button><div className="reader-title"><strong>{book.title}</strong><span>{book.author}</span></div><div className="reader-actions"><button className="icon-button" aria-label="Thêm bookmark" disabled={!ready} onClick={() => void add('bookmark')}><Bookmark /></button><button className={`icon-button ${panel === 'toc' ? 'active' : ''}`} aria-label="Mục lục" onClick={() => setPanel(panel === 'toc' ? null : 'toc')}><List /></button><button className="icon-button" aria-label="Bookmark và ghi chú" onClick={() => setPanel(panel === 'annotations' ? null : 'annotations')}><BookMarked /></button><button className="icon-button" aria-label="Thiết lập đọc" onClick={() => setPanel(panel === 'settings' ? null : 'settings')}><Settings2 /></button></div></div>
+    <div className="reader-bar reader-top"><button className="icon-button" aria-label="Về thư viện" onClick={() => void close()}><ArrowLeft /></button><div className="reader-title"><strong>{book.title}</strong><span>{book.author}</span></div><div className="reader-actions">
+      {ready && caps.text && <button className={`icon-button ${audio.playback !== 'idle' ? 'audio-active' : ''}`} aria-label="Nghe sách" aria-expanded={panel === 'audio'} onClick={() => setPanel(panel === 'audio' ? null : 'audio')}><Headphones /></button>}
+      <button className="icon-button" aria-label="Thêm bookmark" disabled={!ready} onClick={() => void add('bookmark')}><Bookmark /></button><button className={`icon-button ${panel === 'toc' ? 'active' : ''}`} aria-label="Mục lục" onClick={() => setPanel(panel === 'toc' ? null : 'toc')}><List /></button><button className="icon-button" aria-label="Bookmark và ghi chú" onClick={() => setPanel(panel === 'annotations' ? null : 'annotations')}><BookMarked /></button><button className="icon-button" aria-label="Thiết lập đọc" onClick={() => setPanel(panel === 'settings' ? null : 'settings')}><Settings2 /></button></div></div>
     <div ref={host} className="reader-host" aria-label="Nội dung sách" />
     {!ready && !error && <div className="reader-loading"><span className="spinner" /><p>Đang mở sách…</p></div>}
     {error && <div className="reader-loading"><BookMarked size={42} /><h2>Chưa thể mở sách</h2><p>{error}</p><button className="button primary" onClick={() => void close()}>Về thư viện</button></div>}
     <div className="reader-bar reader-bottom"><button className="icon-button" aria-label="Trang trước" disabled={!ready} onClick={() => void run(() => adapter.current?.prev())}><ChevronLeft /></button><div className="reader-progress"><span>{position?.label || 'Bắt đầu đọc'}</span><input aria-label="Tiến độ đọc" type="range" min="0" max="1000" value={Math.round((position?.fraction ?? 0) * 1000)} disabled={!ready} onChange={e => void run(() => adapter.current?.goToFraction(Number(e.target.value) / 1000))} /></div><span className="percent">{Math.round((position?.fraction ?? 0) * 100)}%</span><button className="icon-button" aria-label="Trang sau" disabled={!ready} onClick={() => void run(() => adapter.current?.next())}><ChevronRight /></button></div>
     {!tools && <button className="reader-show-tools" aria-label="Hiện thanh công cụ" onClick={() => setTools(true)}><Settings2 size={18} /></button>}
     {selection && !noteEditor && book.format !== 'pdf' && <div className="selection-toolbar" onPointerDown={e => e.preventDefault()}><span>{selection.text.slice(0, 42)}{selection.text.length > 42 ? '…' : ''}</span><div>{['#e6c85c', '#97c5a5', '#d5add6'].map(c => <button key={c} aria-label={`Màu ${c}`} className={`color-dot ${color === c ? 'chosen' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />)}<button className="icon-button" aria-label="Highlight đoạn đã chọn" onClick={() => void add('highlight', selectionRef.current ?? undefined)}><Highlighter size={20} /></button><button className="icon-button" aria-label="Ghi chú đoạn đã chọn" onClick={() => editNote({ selection: selectionRef.current ?? undefined })}><MessageSquare size={20} /></button><button className="icon-button" aria-label="Bỏ chọn" onClick={() => setSelection(null)}><X size={18} /></button></div></div>}
-    {panel && <><div className="panel-backdrop" onClick={() => setPanel(null)} /><aside className="reader-panel"><header><h2>{panel === 'settings' ? 'Theo cách bạn đọc' : panel === 'toc' ? 'Mục lục' : 'Dấu trang & ghi chú'}</h2><button className="icon-button" aria-label="Đóng bảng" onClick={() => setPanel(null)}><X size={21} /></button></header>
+    {panel && <><div className="panel-backdrop" onClick={() => setPanel(null)} /><aside className="reader-panel"><header><h2>{panel === 'audio' ? 'Nghe sách' : panel === 'settings' ? 'Theo cách bạn đọc' : panel === 'toc' ? 'Mục lục' : 'Dấu trang & ghi chú'}</h2><button className="icon-button" aria-label="Đóng bảng" onClick={() => setPanel(null)}><X size={21} /></button></header>
+      {panel === 'audio' && (audio.supported ? <div className="reader-settings">
+        <p className="reader-audio-hint">Đọc đến hết chương hiện tại bằng giọng có sẵn trên thiết bị.</p>
+        <fieldset disabled={audio.playback !== 'idle'}>
+          <label>Giọng đọc<select value={audio.voiceId} onChange={e => audio.setVoiceId(e.target.value)}>
+            <option value="">Tự động theo ngôn ngữ sách</option>
+            {audio.voices.map(voice => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+          </select></label>
+          <label>Tốc độ đọc <span>{audio.rate}×</span><input type="range" min="0.75" max="1.75" step="0.05" value={audio.rate} onChange={e => audio.setRate(Number(e.target.value))} /></label>
+        </fieldset>
+        <div className="reader-audio-controls">
+          <button className="button primary" onClick={() => audio.toggle(() => adapter.current?.getReadAloudText?.())}>
+            {audio.playback === 'playing' ? <><Pause size={17} /> Tạm dừng</> : <><Play size={17} /> {audio.playback === 'paused' ? 'Đọc tiếp' : 'Phát từ vị trí đọc'}</>}
+          </button>
+          {audio.playback !== 'idle' && <button className="button secondary" onClick={stopAudio}><Square size={15} /> Dừng</button>}
+        </div>
+        {audio.error && <p role="status">{audio.error}</p>}
+      </div> : <p>Trình duyệt này chưa hỗ trợ giọng đọc.</p>)}
       {panel === 'toc' && (toc.length ? <Toc items={toc} jump={href => void jump(href)} /> : <p className="muted panel-empty">Cuốn sách này không có mục lục.</p>)}
       {panel === 'annotations' && <div className="annotation-list">{book.format !== 'pdf' && <button className="button secondary full-width" disabled={!ready} onClick={() => editNote({})}><MessageSquare size={17} /> Ghi chú vị trí hiện tại</button>}{!annotations.length && <p className="muted panel-empty">Bookmark và các đoạn bạn đánh dấu sẽ nằm ở đây.</p>}{annotations.map(a => <article className="annotation" key={a.id}><button className="annotation-jump" onClick={() => void jump(a.locator)}><span className="eyebrow">{a.kind === 'bookmark' ? 'BOOKMARK' : a.kind === 'note' ? 'GHI CHÚ' : 'HIGHLIGHT'} · {a.locator.label}</span>{a.quote && <blockquote style={{ borderColor: a.color }}>{a.quote}</blockquote>}{a.note && <p>{a.note}</p>}</button><div className="annotation-actions">{book.format !== 'pdf' && <button className="icon-button" aria-label="Sửa ghi chú" onClick={() => editNote({ annotation: a })}><Pencil size={15} /></button>}<button className="icon-button" aria-label="Xóa đánh dấu" onClick={() => void run(() => db.annotations.delete(a.id))}><Trash2 size={15} /></button></div></article>)}</div>}
       {panel === 'settings' && <div className="reader-settings"><fieldset disabled={busy || !ready}><legend>Nền đọc</legend><div className="theme-options">{(['light', 'sepia', 'dark'] as const).map(t => <button key={t} className={`theme-choice theme-${t} ${settings.theme === t ? 'selected' : ''}`} onClick={() => void update({ theme: t })}>{t === 'light' ? 'Sáng' : t === 'sepia' ? 'Giấy ngà' : 'Tối'}{settings.theme === t && <Check size={14} />}</button>)}</div><label>Cách đọc<select aria-label="Cách đọc" value={settings.flow} onChange={e => void update({ flow: e.target.value as ReaderSettings['flow'] })}><option value="paginated">Lật trang</option><option value="scrolled">Cuộn dọc</option></select></label>{caps.text && <><label>Cỡ chữ <span>{settings.fontSize}px</span><input aria-label="Cỡ chữ" type="range" min="14" max="32" value={settings.fontSize} onChange={e => void update({ fontSize: Number(e.target.value) })} /></label><label>Phông chữ<select aria-label="Phông chữ" value={settings.font} onChange={e => void update({ font: e.target.value as ReaderSettings['font'] })}><option value="serif">Có chân · Noto Serif</option><option value="sans-serif">Không chân · Hệ thống</option></select></label><label>Khoảng dòng<select aria-label="Khoảng dòng" value={settings.lineHeight} onChange={e => void update({ lineHeight: Number(e.target.value) })}><option value="1.4">Gọn · 1.4</option><option value="1.7">Vừa · 1.7</option><option value="2">Thoáng · 2.0</option></select></label></>}

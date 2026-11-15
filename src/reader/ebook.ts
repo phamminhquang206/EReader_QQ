@@ -2,11 +2,12 @@ import { makeBook } from 'foliate-js/view.js'
 import 'foliate-js/view.js'
 import { Overlayer } from 'foliate-js/overlayer.js'
 import { languageText } from '../library'
-import type { Annotation, BookFormat, Locator, ReaderAdapter, ReaderCallbacks, ReaderSettings, TocItem } from '../types'
+import type { Annotation, BookFormat, Locator, ReadAloudText, ReaderAdapter, ReaderCallbacks, ReaderSettings, TocItem } from '../types'
 import { secureBook } from './security'
 import { bindReadingGestures } from './gestures'
 import { FixedEbook } from './fixed'
 import { getReaderFontCSS, READER_SERIF_FAMILY } from './fonts'
+import { getSpokenText } from './spokenText'
 
 export const EBOOK_ENGINE = 'foliate-78914ae-v1'
 export async function inspectEbook(file: File) {
@@ -68,6 +69,7 @@ export class EbookAdapter implements ReaderAdapter {
     else await this.view.init({})
   }
   private onLoad({ doc, index }: { doc: Document; index: number }) {
+    this.callbacks.onTextSectionChange?.()
     this.applyFont(doc)
     this.cleanups.push(bindReadingGestures(doc, {
       settings: () => ({ ...this.settings, direction: this.settings.direction === 'auto' ? this.bookDirection as 'ltr' | 'rtl' : this.settings.direction }), nativeSwipe: true,
@@ -157,6 +159,14 @@ export class EbookAdapter implements ReaderAdapter {
     }
   }
   getPosition() { return this.fixed?.getPosition() ?? this.position }
+  getReadAloudText(): ReadAloudText | undefined {
+    if (this.disposed || this.pageTurn) return
+    const doc: Document | undefined = this.view?.renderer?.getContents()[0]?.doc
+    if (!doc?.body) return
+    const visible: Range | undefined = this.view.lastLocation?.range
+    const start = visible?.startContainer.ownerDocument === doc && doc.body.contains(visible.startContainer) ? visible : undefined
+    return { text: getSpokenText(doc, start), language: doc.documentElement.lang || 'vi' }
+  }
   destroy() {
     this.disposed = true
     this.fixed?.destroy()
