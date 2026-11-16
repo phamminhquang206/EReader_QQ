@@ -34,18 +34,24 @@ export function getSpokenText(doc: Document, visible?: Range) {
 
 export function splitSpeech(text: string) {
   const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('vi', { granularity: 'sentence' }) : undefined
-  return text.split('\n').flatMap(paragraph => {
+  return text.split(/\r\n?|\n/u).flatMap(paragraph => {
     const value = paragraph.trim()
-    const segments = sentences ? Array.from(sentences.segment(value), item => item.segment) : [value]
+    const segments = sentences ? Array.from(sentences.segment(value), item => item.segment)
+      : value.match(/.*?[.!?…]+[”’»"')\]]*(?=\s|$)|.+$/gu) ?? []
     const parts = segments.flatMap(segment => {
-      // Keep long sentences within the model's input limit, preferring a clause boundary.
-      const clauses = segment.trim().match(/.{0,139}[,;:](?=\s|$)|.{1,140}(?=\s|$)|.{1,140}/gu) ?? []
-      return clauses.map((clause, index) => ({
-        text: clause.trim(),
-        pause: index === clauses.length - 1 ? 180 : /[,;:]$/u.test(clause) ? 100 : 0,
-      }))
+      // Split at commas between phrases while keeping decimal numbers intact.
+      const clauses = segment.trim().match(/.*?,[”’»"')\]]*(?=\s|\p{L})|.+$/gu) ?? []
+      return clauses.flatMap((clause, index) => {
+        const pause = index === clauses.length - 1 ? 500 : 300
+        // Keep long clauses within the model's input limit.
+        const chunks = clause.trim().match(/.{0,139}[;:](?=\s|$)|.{1,140}(?=\s|$)|.{1,140}/gu) ?? []
+        return chunks.map((chunk, i) => ({
+          text: chunk.trim(),
+          pause: i === chunks.length - 1 ? pause : /[;:]$/u.test(chunk) ? 100 : 0,
+        }))
+      })
     })
-    if (parts.length) parts[parts.length - 1].pause = 360
+    if (parts.length) parts[parts.length - 1].pause = 800
     return parts
   })
 }

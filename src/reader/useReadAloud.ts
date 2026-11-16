@@ -15,6 +15,7 @@ interface Session {
 
 const localVoices = () => window.speechSynthesis.getVoices().filter(voice => voice.localService)
 const baseLanguage = (lang: string) => lang.toLowerCase().split('-')[0]
+const BASE_SPEECH_RATE = 0.85
 
 export function useReadAloud() {
   const systemSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
@@ -81,7 +82,7 @@ export function useReadAloud() {
       current.index += 1
       current.offset = 0
       if (current.index === current.parts.length) { stop(); return }
-      const timer = window.setTimeout(() => speak(current), part.pause / current.rate)
+      const timer = window.setTimeout(() => speak(current), part.pause)
       signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
     }
     const offset = current.offset
@@ -132,7 +133,7 @@ export function useReadAloud() {
     const restoreAudioSession = beginPlaybackAudioSession()
     try {
       const player = bundled ? { bundled: new BundledVoice() } : { voice: voice! }
-      const current = { parts, index: 0, offset: 0, player, rate, restoreAudioSession }
+      const current = { parts, index: 0, offset: 0, player, rate: rate * BASE_SPEECH_RATE, restoreAudioSession }
       session.current = current
       setPlayback(bundled ? 'loading' : 'playing')
       speak(current)
