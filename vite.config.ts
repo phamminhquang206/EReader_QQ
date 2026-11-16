@@ -4,10 +4,14 @@ import { cpSync, mkdirSync, existsSync } from 'node:fs'
 
 const base = process.env.VITE_BASE_PATH || '/'
 
-// Serve the synthesis engine and its weights from the app's own origin.
-mkdirSync('public/speech/runtime', { recursive: true })
-for (const asset of ['index.js', 'snt_g2p.js', 'snt_g2p.data', 'snt_g2p.wasm', 'snt_voice.js', 'snt_voice.wasm']) {
-  cpSync(`node_modules/sanotts-web/dist/${asset}`, `public/speech/runtime/${asset}`)
+// Keep the speech runtime versioned and on the app's origin.
+const speechRuntime = 'public/speech/runtime/piper1-ort122'
+mkdirSync(speechRuntime, { recursive: true })
+for (const asset of ['piper_phonemize.data', 'piper_phonemize.wasm']) {
+  cpSync(`node_modules/@diffusionstudio/piper-wasm/build/${asset}`, `${speechRuntime}/${asset}`)
+}
+for (const asset of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+  cpSync(`node_modules/onnxruntime-web/dist/${asset}`, `${speechRuntime}/${asset}`)
 }
 
 // Keep CMaps/fonts/WASM local and precached; PDFs must never depend on a CDN.
@@ -62,10 +66,15 @@ export default defineConfig({
       ],
     },
     workbox: {
-      globPatterns: ['**/*.{js,mjs,css,html,png,svg,woff,woff2,bcmap,pfb,ttf,wasm}', 'speech/**/*.{bin,data,json}'],
+      globPatterns: ['**/*.{js,mjs,css,html,png,svg,woff,woff2,bcmap,pfb,ttf,wasm}'],
+      globIgnores: ['speech/runtime/**', 'speech/voice/**'],
       maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       navigateFallback: `${base}index.html`,
-      navigateFallbackDenylist: [/\/speech\/engine\.html$/],
+      runtimeCaching: [{
+        urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/speech\/(runtime|voice)\//.test(url.pathname),
+        handler: 'CacheFirst',
+        options: { cacheName: 'ke-sach-speech', cacheableResponse: { statuses: [200] } },
+      }],
     },
   })],
   build: {
@@ -75,5 +84,6 @@ export default defineConfig({
     // PDF.js's worker remains a separate, precached asset.
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
+  worker: { format: 'es' },
   optimizeDeps: { exclude: ['foliate-js'] },
 })

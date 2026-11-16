@@ -154,6 +154,7 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
     {panel && <><div className="panel-backdrop" onClick={() => setPanel(null)} /><aside className="reader-panel"><header><h2>{panel === 'audio' ? 'Nghe sách' : panel === 'settings' ? 'Theo cách bạn đọc' : panel === 'toc' ? 'Mục lục' : 'Dấu trang & ghi chú'}</h2><button className="icon-button" aria-label="Đóng bảng" onClick={() => setPanel(null)}><X size={21} /></button></header>
       {panel === 'audio' && (audio.supported ? <div className="reader-settings">
         <p className="reader-audio-hint">Đọc đến hết chương hiện tại bằng giọng có sẵn trên thiết bị.</p>
+        {audio.bundledSupported && <p className="reader-audio-hint">Giọng kể tiếng Việt tải khoảng 93 MB ở lần đầu. Sau khi tải xong, bạn có thể nghe ngoại tuyến.</p>}
         <fieldset disabled={audio.playback !== 'idle'}>
           <label>Giọng đọc<select value={audio.voiceId} onChange={e => audio.setVoiceId(e.target.value)}>
             <option value="">Tự động theo ngôn ngữ sách</option>

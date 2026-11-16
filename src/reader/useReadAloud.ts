@@ -18,7 +18,7 @@ const baseLanguage = (lang: string) => lang.toLowerCase().split('-')[0]
 
 export function useReadAloud() {
   const systemSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
-  const bundledSupported = 'AudioContext' in window && 'WebAssembly' in window
+  const bundledSupported = 'AudioContext' in window && 'WebAssembly' in window && 'Worker' in window
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [voiceId, setVoiceId] = useState('')
   const [rate, setRate] = useState(1)
@@ -69,7 +69,7 @@ export function useReadAloud() {
       stop()
       setError('Không phát được giọng đọc này. Hãy thử lại hoặc chọn giọng khác.')
     }
-    const startupTimer = window.setTimeout(fail, 15000)
+    const startupTimer = window.setTimeout(fail, 'bundled' in current.player && current.index === 0 ? 180000 : 15000)
     const started = () => {
       clearTimeout(startupTimer)
       if (!signal.aborted) setPlayback('playing')
@@ -87,7 +87,8 @@ export function useReadAloud() {
     const offset = current.offset
     const text = part.text.slice(offset)
     if ('bundled' in current.player) {
-      void current.player.bundled.play(text, current.rate, signal, started).then(finish, fail)
+      const next = current.parts[current.index + 1]?.text
+      void current.player.bundled.play(text, current.rate, signal, started, next).then(finish, fail)
       return
     }
     const utterance = new SpeechSynthesisUtterance(text)
