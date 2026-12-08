@@ -8,6 +8,7 @@ interface Session {
   parts: ReturnType<typeof splitSpeech>
   index: number
   offset: number
+  remainingPause: number
   rate: number
   player: { voice: SpeechSynthesisVoice } | { bundled: BundledVoice }
   restoreAudioSession?: () => void
@@ -15,7 +16,7 @@ interface Session {
 
 const localVoices = () => window.speechSynthesis.getVoices().filter(voice => voice.localService)
 const baseLanguage = (lang: string) => lang.toLowerCase().split('-')[0]
-const BASE_SPEECH_RATE = 0.85
+const BASE_SPEECH_RATE = 0.68
 
 export function useReadAloud() {
   const systemSupported = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
@@ -65,6 +66,19 @@ export function useReadAloud() {
     const controller = new AbortController()
     const { signal } = controller
     active.current = controller
+    if (current.remainingPause > 0) {
+      setPlayback('playing')
+      const end = performance.now() + current.remainingPause
+      const timer = window.setTimeout(() => {
+        current.remainingPause = 0
+        speak(current)
+      }, current.remainingPause)
+      signal.addEventListener('abort', () => {
+        clearTimeout(timer)
+        current.remainingPause = Math.max(0, end - performance.now())
+      }, { once: true })
+      return
+    }
     const fail = () => {
       if (signal.aborted) return
       stop()
@@ -81,9 +95,8 @@ export function useReadAloud() {
       clearTimeout(startupTimer)
       current.index += 1
       current.offset = 0
-      if (current.index === current.parts.length) { stop(); return }
-      const timer = window.setTimeout(() => speak(current), part.pause)
-      signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+      current.remainingPause = part.pause
+      speak(current)
     }
     const offset = current.offset
     const text = part.text.slice(offset)
@@ -133,7 +146,8 @@ export function useReadAloud() {
     const restoreAudioSession = beginPlaybackAudioSession()
     try {
       const player = bundled ? { bundled: new BundledVoice() } : { voice: voice! }
-      const current = { parts, index: 0, offset: 0, player, rate: rate * BASE_SPEECH_RATE, restoreAudioSession }
+      const leadingPause = parts[0].text ? 0 : parts.shift()!.pause
+      const current = { parts, index: 0, offset: 0, remainingPause: leadingPause, player, rate: rate * BASE_SPEECH_RATE, restoreAudioSession }
       session.current = current
       setPlayback(bundled ? 'loading' : 'playing')
       speak(current)

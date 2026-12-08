@@ -32,26 +32,49 @@ export function getSpokenText(doc: Document, visible?: Range) {
   return parts.join('')
 }
 
+interface SpeechPart { text: string; pause: number }
+
+function splitPhrases(text: string, sentences?: Intl.Segmenter): SpeechPart[] {
+  const value = text.trim()
+  const segments = sentences ? Array.from(sentences.segment(value), item => item.segment)
+    : value.match(/.*?[.!?]+[”’»"')\]]*(?=\s|$)|.+$/gu) ?? []
+  return segments.flatMap(segment => {
+    // Split at commas between phrases while keeping decimal numbers intact.
+    const clauses = segment.trim().match(/.*?,[”’»"')\]]*(?=\s|\p{L})|.+$/gu) ?? []
+    return clauses.flatMap((clause, index) => {
+      if (!/[\p{L}\p{N}]/u.test(clause)) return []
+      const pause = index === clauses.length - 1 ? 500 : 300
+      // Keep long clauses within the model's input limit.
+      const chunks = clause.trim().match(/.{0,139}[;:](?=\s|$)|.{1,140}(?=\s|$)|.{1,140}/gu) ?? []
+      return chunks.map((chunk, i) => ({
+        text: chunk.trim(),
+        pause: i === chunks.length - 1 ? pause : /[;:]$/u.test(chunk) ? 100 : 0,
+      }))
+    })
+  })
+}
+
 export function splitSpeech(text: string) {
   const sentences = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('vi', { granularity: 'sentence' }) : undefined
-  return text.split(/\r\n?|\n/u).flatMap(paragraph => {
-    const value = paragraph.trim()
-    const segments = sentences ? Array.from(sentences.segment(value), item => item.segment)
-      : value.match(/.*?[.!?…]+[”’»"')\]]*(?=\s|$)|.+$/gu) ?? []
-    const parts = segments.flatMap(segment => {
-      // Split at commas between phrases while keeping decimal numbers intact.
-      const clauses = segment.trim().match(/.*?,[”’»"')\]]*(?=\s|\p{L})|.+$/gu) ?? []
-      return clauses.flatMap((clause, index) => {
-        const pause = index === clauses.length - 1 ? 500 : 300
-        // Keep long clauses within the model's input limit.
-        const chunks = clause.trim().match(/.{0,139}[;:](?=\s|$)|.{1,140}(?=\s|$)|.{1,140}/gu) ?? []
-        return chunks.map((chunk, i) => ({
-          text: chunk.trim(),
-          pause: i === chunks.length - 1 ? pause : /[;:]$/u.test(chunk) ? 100 : 0,
-        }))
-      })
-    })
-    if (parts.length) parts[parts.length - 1].pause = 800
-    return parts
-  })
+  const parts: SpeechPart[] = []
+  const cleaned = text.replace(/\u00ad/gu, '').normalize('NFC')
+    .replace(/(?<=[\p{L}\p{N}])(?:\(\d+\))+(?=[\p{L}\p{N}])/gu, ' ')
+    .replace(/\(\d+\)/gu, '')
+
+  for (const paragraph of cleaned.split(/\r\n?|\n/u)) {
+    const fragments = paragraph.split(/(\.{3,}|…+|(?<![\p{L}\p{N}_])o0o(?![\p{L}\p{N}_]))/giu)
+    for (const [index, fragment] of fragments.entries()) {
+      if (index % 2 === 0) {
+        parts.push(...splitPhrases(fragment.replace(/\s+/gu, ' '), sentences))
+        continue
+      }
+      const pause = fragment.toLowerCase() === 'o0o' ? 2000 : 1000
+      const last = parts.at(-1)
+      if (last) last.pause = Math.max(last.pause, pause)
+      else parts.push({ text: '', pause })
+    }
+    const last = parts.at(-1)
+    if (last) last.pause = Math.max(last.pause, 800)
+  }
+  return parts.some(part => part.text) ? parts : []
 }

@@ -41,7 +41,7 @@ test('reads the current chapter with a local voice and stops on navigation', asy
   const body = page.locator('body')
   await expect(body).toHaveAttribute('data-spoken', 'Một buổi sáng')
   await expect(body).toHaveAttribute('data-voice', 'vi-local')
-  await expect(body).toHaveAttribute('data-rate', '1.0625')
+  expect(Number(await body.getAttribute('data-rate'))).toBeCloseTo(0.85)
   await body.dispatchEvent('finish-utterance')
   await expect(body).toHaveAttribute('data-spoken', 'Trang sách mở ra một khoảng lặng.')
   await page.getByRole('button', { name: 'Tạm dừng' }).click()
