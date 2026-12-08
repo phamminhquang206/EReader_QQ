@@ -31,6 +31,7 @@ export class EbookAdapter implements ReaderAdapter {
   private cleanups: (() => void)[] = []
   private fixed?: FixedEbook
   private disposed = false
+  private followingAudio = false
   private pageTurn?: Promise<void>
   private bookDirection = 'ltr'
   private secureCleanup?: () => void
@@ -57,19 +58,29 @@ export class EbookAdapter implements ReaderAdapter {
       const fraction = Number.isFinite(detail.fraction) ? detail.fraction : 0
       this.position = { format: this.format, engine: EBOOK_ENGINE, value: detail.cfi,
         fraction: Math.min(1, Math.max(0, fraction)), label: detail.tocItem?.label || `Vị trí ${(detail.location?.current ?? 0) + 1}` }
-      this.callbacks.onRelocate(this.position)
+      this.callbacks.onRelocate(this.position, this.followingAudio)
     })
     this.view.addEventListener('draw-annotation', ({ detail }: any) => detail.draw(Overlayer.highlight, { color: detail.annotation.color }))
     this.view.addEventListener('create-overlay', () => { void this.drawAnnotations() })
     await this.view.open(book)
     if (this.disposed) return
+    this.view.addEventListener('link', () => this.callbacks.onTextNavigation?.())
+    this.view.renderer.addEventListener('relocate', ({ detail }: CustomEvent) => {
+      if (!['page', 'snap', 'scroll'].includes(detail.reason)) return
+      const previous: Range | undefined = this.view.lastLocation?.range
+      const next: Range | undefined = detail.range
+      // A tap can trigger a snap without moving the page.
+      if (previous && next && previous.startContainer.ownerDocument === next.startContainer.ownerDocument
+        && previous.compareBoundaryPoints(Range.START_TO_START, next) === 0) return
+      this.callbacks.onTextNavigation?.()
+    }, { capture: true })
     await this.applySettings(settings)
     if (position?.engine === EBOOK_ENGINE && position.format === this.format) await this.view.init({ lastLocation: position.value })
     else if (position) await this.view.goToFraction(position.fraction)
     else await this.view.init({})
   }
   private onLoad({ doc, index }: { doc: Document; index: number }) {
-    this.callbacks.onTextSectionChange?.()
+    this.callbacks.onTextNavigation?.()
     this.applyFont(doc)
     this.cleanups.push(bindReadingGestures(doc, {
       settings: () => ({ ...this.settings, direction: this.settings.direction === 'auto' ? this.bookDirection as 'ltr' | 'rtl' : this.settings.direction }), nativeSwipe: true,
@@ -96,16 +107,19 @@ export class EbookAdapter implements ReaderAdapter {
     await this.pageTurn
     if (this.disposed) return
     if (typeof location !== 'string' && location.engine !== EBOOK_ENGINE) return this.goToFraction(location.fraction)
+    this.callbacks.onTextNavigation?.()
     await this.view.goTo(typeof location === 'string' ? location : location.value)
   }
   async goToFraction(fraction: number) {
     if (this.fixed) return this.fixed.goToFraction(fraction)
     await this.pageTurn
     if (this.disposed) return
+    this.callbacks.onTextNavigation?.()
     await this.view.goToFraction(Math.min(1, Math.max(0, fraction)))
   }
   private async turnPage(forward: boolean) {
     if (this.disposed || this.pageTurn) return
+    this.callbacks.onTextNavigation?.()
     this.pageTurn = forward ? this.view?.next() : this.view?.prev()
     try { await this.pageTurn } finally { this.pageTurn = undefined }
   }
@@ -165,7 +179,22 @@ export class EbookAdapter implements ReaderAdapter {
     if (!doc?.body) return
     const visible: Range | undefined = this.view.lastLocation?.range
     const start = visible?.startContainer.ownerDocument === doc && doc.body.contains(visible.startContainer) ? visible : undefined
-    return { text: getSpokenText(doc, start), language: doc.documentElement.lang || 'vi' }
+    const { text, sourceAt } = getSpokenText(doc, start)
+    return { text, language: doc.documentElement.lang || 'vi', follow: offset => {
+      const renderer = this.view?.renderer
+      if (this.disposed || this.pageTurn || renderer?.getContents()[0]?.doc !== doc) return
+      const point = sourceAt(offset)
+      if (!point || !doc.body.contains(point.node)) return
+      const current: Range | undefined = this.view.lastLocation?.range
+      if (current?.startContainer.ownerDocument === doc && current.comparePoint(point.node, point.offset) <= 0) return
+      const anchor = doc.createRange()
+      anchor.setStart(point.node, point.offset)
+      anchor.collapse(true)
+      this.followingAudio = true
+      // The paginator emits relocate synchronously when scrolling to a selection anchor.
+      try { void renderer.scrollToAnchor(anchor, true).catch(this.callbacks.onError) }
+      finally { this.followingAudio = false }
+    } }
   }
   destroy() {
     this.disposed = true

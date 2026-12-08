@@ -10,6 +10,7 @@ interface Session {
   offset: number
   remainingPause: number
   rate: number
+  follow: ReadAloudText['follow']
   player: { voice: SpeechSynthesisVoice } | { bundled: BundledVoice }
   restoreAudioSession?: () => void
 }
@@ -87,12 +88,15 @@ export function useReadAloud() {
     const startupTimer = window.setTimeout(fail, 'bundled' in current.player && current.index === 0 ? 180000 : 15000)
     const started = () => {
       clearTimeout(startupTimer)
-      if (!signal.aborted) setPlayback('playing')
+      if (signal.aborted) return
+      current.follow(part.start)
+      setPlayback('playing')
     }
     signal.addEventListener('abort', () => clearTimeout(startupTimer), { once: true })
     const finish = () => {
       if (signal.aborted) return
       clearTimeout(startupTimer)
+      current.follow(part.end)
       current.index += 1
       current.offset = 0
       current.remainingPause = part.pause
@@ -147,7 +151,7 @@ export function useReadAloud() {
     try {
       const player = bundled ? { bundled: new BundledVoice() } : { voice: voice! }
       const leadingPause = parts[0].text ? 0 : parts.shift()!.pause
-      const current = { parts, index: 0, offset: 0, remainingPause: leadingPause, player, rate: rate * BASE_SPEECH_RATE, restoreAudioSession }
+      const current = { parts, index: 0, offset: 0, remainingPause: leadingPause, player, rate: rate * BASE_SPEECH_RATE, follow: content.follow, restoreAudioSession }
       session.current = current
       setPlayback(bundled ? 'loading' : 'playing')
       speak(current)

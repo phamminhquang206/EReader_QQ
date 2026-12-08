@@ -38,8 +38,8 @@ self.addEventListener('message', async ({ data, ports: [reply] }: MessageEvent<{
     const { output } = await session.run({
       input: new Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
       input_lengths: new Tensor('int64', BigInt64Array.of(BigInt(ids.length)), [1]),
-      // Scales from the released voice config: noise, length and duration noise.
-      scales: new Tensor('float32', [0.667, 1 / data.rate, 0.8], [3]),
+      // Reduce variation in sound and phoneme duration for more consistent diction.
+      scales: new Tensor('float32', [0.55, 1 / data.rate, 0.45], [3]),
     })
     const samples = (output.data as Float32Array).slice()
     reply.postMessage({ samples, sampleRate: 22050 }, [samples.buffer])

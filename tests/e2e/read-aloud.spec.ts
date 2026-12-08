@@ -10,7 +10,7 @@ async function openBook(page: Page) {
   await page.getByRole('button', { name: 'Đọc Một khoảng lặng', exact: true }).click()
 }
 
-test('reads the current chapter with a local voice and stops on navigation', async ({ page }) => {
+async function mockLocalVoice(page: Page) {
   await page.addInitScript(() => {
     const local = { name: 'Vietnamese local', lang: 'vi-VN', voiceURI: 'vi-local', localService: true }
     const remote = { ...local, name: 'Vietnamese remote', voiceURI: 'vi-remote', localService: false }
@@ -31,6 +31,10 @@ test('reads the current chapter with a local voice and stops on navigation', asy
       }),
     })
   })
+}
+
+test('reads the current chapter with a local voice and stops on navigation', async ({ page }) => {
+  await mockLocalVoice(page)
   await openBook(page)
   await page.getByRole('button', { name: 'Nghe sách', exact: true }).click()
   await expect(page.locator('select option[value="vi-remote"]')).toHaveCount(0)
@@ -72,6 +76,29 @@ test('reads the current chapter with a local voice and stops on navigation', asy
   await page.getByRole('button', { name: 'Đóng bảng' }).click()
   await page.getByRole('button', { name: 'Về thư viện', exact: true }).click()
   await expect(body).not.toHaveAttribute('data-spoken')
+})
+
+test('follows the spoken text to the next page and restores that page after reload', async ({ page }) => {
+  await mockLocalVoice(page)
+  await page.clock.install()
+  await openBook(page)
+  const progress = page.getByRole('slider', { name: 'Tiến độ đọc' })
+  const initial = Number(await progress.inputValue())
+  await page.getByRole('button', { name: 'Nghe sách', exact: true }).click()
+  await page.getByLabel('Giọng đọc').selectOption('vi-local')
+  await page.getByRole('button', { name: 'Phát từ vị trí đọc' }).click()
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-spoken', 'Một buổi sáng')
+  for (let i = 0; i < 100 && Number(await progress.inputValue()) === initial; i++) {
+    await body.dispatchEvent('finish-utterance')
+    await page.clock.runFor(850)
+  }
+  const reached = await progress.inputValue()
+  expect(Number(reached)).toBeGreaterThan(initial)
+  await expect(page.getByRole('button', { name: 'Tạm dừng' })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Đọc Một khoảng lặng', exact: true }).click()
+  await expect(progress).toHaveValue(reached)
 })
 
 test('synthesizes Vietnamese offline without system voices and requests media playback', async ({ page, context }) => {

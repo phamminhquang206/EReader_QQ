@@ -54,15 +54,17 @@ export function Reader({ book, onClose, notify }: { book: Book; onClose: () => v
         const record = await db.files.get(book.id)
         if (!record) throw new Error('Không tìm thấy file sách. Hãy nhập lại file gốc.')
         const callbacks = {
-          onRelocate: (p: Locator) => {
+          onRelocate: (p: Locator, fromAudio?: boolean) => {
             if (cancelled) return
             positionRef.current = p; setPosition(p)
-            clearTimeout(saveTimer); saveTimer = setTimeout(() => void persist(), 300)
+            clearTimeout(saveTimer)
+            if (fromAudio) void persist()
+            else saveTimer = setTimeout(() => void persist(), 300)
           },
           onSelection: (s: ReaderSelection | null) => { if (!cancelled) { selectionRef.current = s; setSelection(s) } },
           onToggleTools: () => { if (!cancelled) setTools(t => !t) },
           onError: (e: unknown) => { if (!cancelled) notify(friendlyError(e)) },
-          onTextSectionChange: () => { if (!cancelled) stopAudio() },
+          onTextNavigation: () => { if (!cancelled) stopAudio() },
         }
         if (book.format === 'pdf') {
           const { PDFAdapter } = await import('./reader/pdf')
